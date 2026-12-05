@@ -1,11 +1,15 @@
-# Indexer step 2 (ayourtch, 2026-12-04, "Yeah try step2 !"): does the attention mass lost by a shared
+# Indexer steps 2 and 3 (ayourtch, 2026-12-04, "Yeah try step2 !"): does the attention mass lost by a shared
 # top-K block pick (step 1: ~25% at 128K) hurt OUTPUT? Run Qwen3.8-27B with block-sparse attention on its 16 full-attention
 # layers and compare per-token next-token loss against dense, on the second half of a long prompt.
 # Pick per query, shared by all heads (MiniMax-M4 MSA2 style), 16-token blocks, first block + LOCAL newest always kept:
 #   oracle = blocks with the most dense attention mass in THIS layer (upper bound for any indexer)
 #   prev   = blocks with the most mass in the PREVIOUS full-attention layer (free lookahead proxy)
+#            NOTE (step 3): optimistic -- that mass is from the previous layer's FULL attention, which a sparse server never computes
+#   chain  = realistic version of prev: the previous layer's mass from its SPARSE (picked-only) attention; the first
+#            full-attention layer runs dense (it has no earlier layer to pick for it)
+#   quest  = score each block by softmax(q . mean key of the block), summed over heads (Quest-style block summary, ~1/B the cost)
 # Variant "full" = the same chunked code path with every block kept: must reproduce dense (positive control on the code).
-# usage: python3 sparse_loss.py MODEL_DIR OUTDIR TEXT:CTX:VARIANT[,VARIANT...] ...   VARIANT = dense|full|oracleK|prevK (K in blocks)
+# usage: python3 sparse_loss.py MODEL_DIR OUTDIR TEXT:CTX:VARIANT[,VARIANT...] ...   VARIANT = dense|full|oracleK|prevK|chainK|questK (K in blocks)
 # writes OUTDIR/<text>-<ctx>-<variant>.pt = {'ids': prompt ids, 'pos0': first scored position, 'nll': fp32 [n]}
 import sys,os,math,time,torch,torch.nn.functional as F
 from transformers import AutoTokenizer, AutoModelForImageTextToText
@@ -36,7 +40,15 @@ def sparse(module,query,key,value,attention_mask,**kw):
         bm=F.pad(w,(0,nbc*B-a1)).view(H,n,nbc,B).sum(-1).sum(0)                 # [n,nbc] head-summed block mass
         mytot[c0:c1].zero_(); mytot[c0:c1,:nbc]=bm.bfloat16()
         if MODE!='full':
-            score=(bm if MODE=='oracle' else prevtot[pl][c0:c1,:nbc].float()) if (MODE=='oracle' or pl is not None) else bm
+            if MODE=='quest':
+                kp=F.pad(k[:,:a1],(0,0,0,nbc*B-a1)).view(H,nbc,B,-1).float().sum(2)
+                cnt=torch.full((nbc,),float(B),device=lg.device); cnt[-1]=a1-(nbc-1)*B; kb=kp/cnt[None,:,None]   # mean key per block
+                bl=torch.einsum('hqd,hbd->hqb',q[:,c0:c1].float(),kb)*sc
+                bl.masked_fill_((torch.arange(nbc,device=lg.device)[None,:]*B>qp[:,None])[None],float('-inf'))
+                score=torch.softmax(bl,-1).sum(0)
+            elif MODE=='chain' and pl is None: score=None                            # first full-attention layer: dense
+            else: score=(bm if MODE=='oracle' else prevtot[pl][c0:c1,:nbc].float()) if (MODE=='oracle' or pl is not None) else bm
+        if MODE!='full' and score is not None:
             score=score.clone(); last=qp//B; bi=torch.arange(nbc,device=lg.device)[None,:]
             score[bi>last[:,None]]=-1                                           # future blocks
             score[:,0]=1e9; score[(bi<=last[:,None])&(bi>last[:,None]-LOCAL)]=1e9  # first + LOCAL newest
@@ -45,6 +57,7 @@ def sparse(module,query,key,value,attention_mask,**kw):
             sel&=~(bi>last[:,None])
             keep=sel.repeat_interleave(B,1)[:,:a1]                              # [n,c1]
             lg.masked_fill_(~keep[None],float('-inf')); w=torch.softmax(lg,-1)
+            if MODE=='chain': mytot[c0:c1,:nbc]=F.pad(w,(0,nbc*B-a1)).view(H,n,nbc,B).sum(-1).sum(0).bfloat16()  # mass a sparse layer really sees
         out[c0:c1]=torch.einsum('hqt,htd->qhd',w.to(v.dtype),v[:,:a1])
         del lg,w
     prevtot.clear(); prevtot[L]=mytot                                           # keep only the newest layer
@@ -63,7 +76,7 @@ for txtf,ctx,variants in JOBS:
     for var in variants:
         MODE=''.join(c for c in var if c.isalpha()); K=int(''.join(c for c in var if c.isdigit()) or 0); prevtot.clear()
         assert not (CH and MODE=='dense'), "dense+CH is wrong (sdpa mask misaligned); use 'full' as the baseline"
-        assert MODE in ('dense','full','oracle','prev') and (K>0 or MODE in ('dense','full')), f"bad variant {var!r}"
+        assert MODE in ('dense','full','oracle','prev','chain','quest') and (K>0 or MODE in ('dense','full')), f"bad variant {var!r}"
         outf=f"{outdir}/{os.path.basename(txtf).split('.')[0]}-{ctx}-{var}.pt"
         if os.path.exists(outf): print(f"skip {outf}",flush=True); continue
         t0=time.time()
