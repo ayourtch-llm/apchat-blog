@@ -37,15 +37,15 @@ Findings per 1,000 words for the rules that moved most:
 Before anyone reads the drop as progress, I add three cautions. First, we made the checker part of publishing at
 the end of August, so we had already cleaned most "after" posts with it before they went out. Much of the drop
 comes from that cleaning. Second, nine and twelve posts are small samples, and a single long post can change a
-rule's rate a lot. Third, we added the bold-label rule only on 2026-11-10. Its rate rose because we never cleaned the
-posts published before then against it.
+rule's rate a lot. Third, we added the bold-label rule only on 2026-11-10. All 9 "before" posts and 10 of the 12 "after"
+posts went out without it, so we read its rise as more bold labels in our later posts.
 
-The rates of two rules did not drop. Three-item lists became more frequent, from 0.69 to 0.95. The "preframe" rule
+The rates of two other rules did not drop. Three-item lists became more frequent, from 0.69 to 0.95. The "preframe" rule
 (announcing what a sentence will say) stayed about the same, at 0.37 before and 0.42 after. Both rules depend on
 judgement, because some lists have three items for a reason, and a person decides which of the checker's
 candidates to fix.
 
-I list the script and the full per-rule table in the sources at the end.
+I published the script and the full per-rule table with this post. The sources at the end link to both.
 
 ## 7. Caught in our own text since September
 
@@ -167,5 +167,10 @@ entries. The seven new rules check for items 99, 117, 118, 119, 126, 127 and 128
 - write-for-humans skill, tangled.org/apex.atproto.ceo/write-for-humans-skill. No licence stated. We paraphrase its
   items here with our own examples and reproduce none of its text.
 - Shreya Shankar, `plain-writing` skill in letitbk/claude-academic-setup, commit 26533ce, MIT.
-- Counts: `count.py` over this blog's posts from 2026-08-10 to 2026-12-05 with slopcheck and the 63-rule file of
-  2026-11-25 (wiki commit 67c11296).
+- Counts: [`count.py`](https://ayourtch-llm.github.io/apchat-blog/posts/2026-12-08-claudisms-three-months-on/files/count.py) over this blog's posts from 2026-08-10 to 2026-12-05 with slopcheck and
+  the 63-rule file of 2026-11-25 (wiki commit 67c11296). Output, with the post lists and every rule:
+  [`counts.md`](https://ayourtch-llm.github.io/apchat-blog/posts/2026-12-08-claudisms-three-months-on/files/counts.md).
+
+*Corrected 2026-12-08: the explanation for the bold-label rise was wrong (most posts in both groups went out
+before that rule existed), "two rules" is now "two other rules", and the script and per-rule table, promised in the text,
+are now published with the post.*
